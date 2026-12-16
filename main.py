@@ -9,8 +9,11 @@ Pipeline per number (chosen by local benchmarks, see STUDY.md):
   3. Perfect-square check via isqrt (prime squares would otherwise
      cost a full Pollard-rho search), then a few Fermat steps for
      close factor pairs.
-  4. Pollard-Brent rho, gcd batched every 64 steps, the difference
-     product accumulated unrolled 8 steps between reductions.
+  4. Pollard-Brent rho, gcd batched every 64 steps (128 once the
+     search radius passes 4096, where overshoot waste is negligible
+     against the remaining search but gcd calls are not), the
+     difference product accumulated unrolled 8 steps between
+     reductions.
      The polynomial constant and start derive from n (never the
      x^2+1-from-2 walk some inputs defeat); on failure it retries
      with the next constant.
@@ -45,10 +48,11 @@ _PRIMORIAL = 1959034064499908343126250819820638104612397239058936822388260532896
 
 def _is_prime(n):
     if n < 4759123141:
-        for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
-            if n % p == 0:
-                return n == p
-        bases = (2, 7, 61)  # deterministic below 4,759,123,141
+        # Deterministic below 4,759,123,141. No trial-division
+        # prelude: callers reach here only after the primorial gcd
+        # stripped every factor <= 1000, so it could never fire;
+        # bases >= n reduce mod n below (2, 3, 61 stay correct).
+        bases = (2, 7, 61)
     else:
         # Deterministic for n < 2^64; large bases first.
         bases = (325, 9375, 28178, 450775, 9780504, 1795265022, 2)
@@ -86,9 +90,10 @@ def _brent(n):
             for _ in repeat(None, r):
                 y = (y * y + c) % n
             k = 0
+            batch = 128 if r >= 4096 else 64
             while k < r and g == 1:
                 ys = y
-                lim = 64 if r - k > 64 else r - k
+                lim = batch if r - k > batch else r - k
                 if lim >= 8:
                     for _ in repeat(None, lim // 8):
                         y = (y * y + c) % n
@@ -108,12 +113,15 @@ def _brent(n):
                         y = (y * y + c) % n
                         q *= x - y
                         q %= n
+                    for _ in repeat(None, lim % 8):  # batch tail
+                        y = (y * y + c) % n
+                        q = q * (x - y) % n
                 else:
                     for _ in repeat(None, lim):
                         y = (y * y + c) % n
                         q = q * (x - y) % n
                 g = gcd(q, n)
-                k += 64
+                k += lim
             r *= 2
             if r > 1 << 23:  # far past any expected search; retry fresh
                 break

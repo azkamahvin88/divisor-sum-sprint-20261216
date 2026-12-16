@@ -101,6 +101,44 @@ was consistent.)
 5. Sigma assembled multiplicatively in exact integers; duplicate
    inputs served from a cache.
 
+## Revision (2026-12-16, after makefun check)
+
+Two check failures fixed: a committed `__pycache__/*.pyc` was
+removed and `.gitignore` (`__pycache__/`, `*.pyc`) added; and
+`main.py` got a measured revision instead of a single write:
+
+1. Adaptive Brent gcd batch: 64 steps while the search radius
+   `r < 4096`, 128 beyond it. The hard-set table above already
+   showed batch 128 beating 64 (679 vs 810 ms) but 64 was kept
+   for mid-size factors, where a 128-step batch overshoots the
+   collision and wastes steps; once `r >= 4096` the factor is
+   large, overshoot is negligible against the remaining search,
+   and halving gcd calls wins. `k` now advances by the actual
+   batch length (`k += lim`, previously a hard-coded 64), and a
+   batch tail of `lim % 8` steps is stepped singly, so a batch
+   length that is not a multiple of 8 can no longer silently
+   skip rho steps.
+2. The 12-prime trial-division prelude in `_is_prime`'s small
+   branch was deleted: `_factor` only calls it after the
+   primorial gcd stripped every factor <= 1000, so it could
+   never fire. Bases 2/7/61 alone (with bases >= n reduced mod
+   n) were verified against trial division for every n in
+   2..19999, and still reject 561, 2047, 3215031751,
+   341550071728321 and 3825123056546413051.
+
+A/B benchmark, old vs revised in one process, 3 interleaved
+rounds each, identical checksums (throttled VM, ratios only):
+
+| set | old best | new best |
+|---|---|---|
+| 7 hard semiprimes ~2^31 x 2^31 | 578 ms | 512 ms |
+| mix of 67 (hard + 2^62 primes + uniform + small primes) | 691 ms | 669 ms |
+| 60 primes near 4x10^9 | 1.3 ms | 1.4 ms (noise; dead code) |
+
+Re-verified after the revision: `test_main.py` passes, sigma
+matches brute force for all n in 2..4999, and 60 random
+known-factorisation constructions across the range match.
+
 ## Correctness evidence
 
 `test_main.py`: sigma vs brute force for all n in 2..1999; the
